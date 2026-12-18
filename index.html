@@ -44,6 +44,10 @@ button {
   cursor: pointer;
 }
 
+#btnPermiso {
+  background: #28a745;
+}
+
 #reader {
   width: 300px;
   margin: auto;
@@ -86,22 +90,22 @@ button {
 <h2>📷 CONCIERTO DE ESPERANZA</h2>
 
 <div id="controles">
-  <select id="selectCamara">
+  <button id="btnPermiso" onclick="cargarCamaras()">🔓 Activar / Buscar Cámaras</button>
+  <select id="selectCamara" onchange="cambiarCamara()" style="display:none;">
     <option value="">Cargando cámaras...</option>
   </select>
-  <button id="btnIniciar" onclick="cambiarCamara()">Iniciar / Cambiar Cámara</button>
 </div>
 
 <div id="reader"></div>
 
-<div id="resultado" class="card">Selecciona una cámara para empezar...</div>
+<div id="resultado" class="card">Presiona "Activar / Buscar Cámaras" si no inicia solo...</div>
 
 <div id="pantalla"></div>
 
 <script>
 const URL = "https://google.com"; 
 
-let qr = new Html5Qrcode("reader");
+let qr = null;
 let camaraActualId = null;
 let ultimoCodigo = "";
 let procesando = false;
@@ -159,12 +163,15 @@ function mostrar(data) {
 }
 
 function iniciarEscaneo(cameraId) {
+  if (!qr) {
+    qr = new Html5Qrcode("reader");
+  }
+
   qr.start(
     cameraId,
     { fps: 10, qrbox: 250 },
     onScanSuccess
   ).then(() => {
-    // Solo muestra "Esperando escaneo..." si aún no hay un resultado previo en pantalla
     if (!ultimoCodigo) {
       document.getElementById("resultado").innerText = "Esperando escaneo...";
       document.getElementById("resultado").className = "card";
@@ -176,14 +183,13 @@ function iniciarEscaneo(cameraId) {
 }
 
 function onScanSuccess(code) {
-  // 🔒 Si es el mismo código que el último o ya está enviando datos, lo ignora por completo
+  // 🔒 Ignora el mismo QR y mantiene el último dato en pantalla
   if (code === ultimoCodigo || procesando) return;
 
   ultimoCodigo = code;
   procesando = true;
 
-  // Pausa brevemente el video sin apagar la cámara
-  if (qr.getState() === Html5QrcodeScannerState.SCANNING) {
+  if (qr && qr.getState() === Html5QrcodeScannerState.SCANNING) {
     qr.pause(true);
   }
 
@@ -197,13 +203,12 @@ function onScanSuccess(code) {
     const div = document.getElementById("resultado");
     div.className = "card error";
     div.innerHTML = "❌ Error de conexión";
-    ultimoCodigo = ""; // Permite reintentar este mismo código si falló el internet
+    ultimoCodigo = "";
   })
   .finally(() => {
     setTimeout(() => {
       procesando = false;
-      // Reanuda la lectura manteniendo el último resultado visible en pantalla
-      if (qr.getState() === Html5QrcodeScannerState.PAUSED) {
+      if (qr && qr.getState() === Html5QrcodeScannerState.PAUSED) {
         qr.resume();
       }
     }, 1500);
@@ -213,46 +218,64 @@ function onScanSuccess(code) {
 async function cambiarCamara() {
   const select = document.getElementById("selectCamara");
   const nuevoId = select.value;
-  if (!nuevoId) return;
+  if (!nuevoId || nuevoId === camaraActualId) return;
 
   camaraActualId = nuevoId;
 
-  if (qr.isScanning) {
+  if (qr && qr.isScanning) {
     await qr.stop();
   }
   iniciarEscaneo(camaraActualId);
 }
 
-// 🚀 Detectar cámaras disponibles al cargar la página
-Html5Qrcode.getCameras().then(devices => {
+function cargarCamaras() {
   const select = document.getElementById("selectCamara");
-  select.innerHTML = "";
+  const btnPermiso = document.getElementById("btnPermiso");
+  const resultado = document.getElementById("resultado");
 
-  if (devices && devices.length > 0) {
-    devices.forEach((device, index) => {
-      const option = document.createElement("option");
-      option.value = device.id;
-      option.text = device.label || `Cámara ${index + 1}`;
-      select.appendChild(option);
-    });
-
-    const trasera = devices.find(d => 
-      d.label.toLowerCase().includes("back") || 
-      d.label.toLowerCase().includes("trasera") ||
-      d.label.toLowerCase().includes("environment")
-    );
-    
-    camaraActualId = trasera ? trasera.id : devices[devices.length - 1].id;
-    select.value = camaraActualId;
-    
-    iniciarEscaneo(camaraActualId);
-  } else {
-    select.innerHTML = '<option value="">No se encontraron cámaras</option>';
+  if (typeof Html5Qrcode === "undefined") {
+    resultado.innerText = "❌ Error: No se cargó la librería QR. Revisa tu conexión a internet.";
+    resultado.className = "card error";
+    return;
   }
-}).catch(() => {
-  document.getElementById("selectCamara").innerHTML = '<option value="">Permiso denegado</option>';
-  document.getElementById("resultado").innerText = "❌ Da permiso a la cámara en tu navegador";
-});
+
+  resultado.innerText = "Buscando cámaras...";
+
+  Html5Qrcode.getCameras().then(devices => {
+    select.innerHTML = "";
+
+    if (devices && devices.length > 0) {
+      devices.forEach((device, index) => {
+        const option = document.createElement("option");
+        option.value = device.id;
+        option.text = device.label || `Cámara ${index + 1}`;
+        select.appendChild(option);
+      });
+
+      const trasera = devices.find(d => 
+        d.label.toLowerCase().includes("back") || 
+        d.label.toLowerCase().includes("trasera") ||
+        d.label.toLowerCase().includes("environment")
+      );
+      
+      camaraActualId = trasera ? trasera.id : devices[devices.length - 1].id;
+      select.value = camaraActualId;
+      select.style.display = "block";
+      btnPermiso.style.display = "none";
+      
+      iniciarEscaneo(camaraActualId);
+    } else {
+      resultado.innerText = "❌ No se detectaron cámaras en el dispositivo.";
+      resultado.className = "card error";
+    }
+  }).catch(err => {
+    resultado.innerHTML = `❌ No se pudo acceder a la cámara.<br><small>Asegúrate de abrir la página en <b>HTTPS</b> y dar permisos.<br>(${err})</small>`;
+    resultado.className = "card error";
+  });
+}
+
+// Intentar cargar automáticamente al abrir
+window.addEventListener("load", cargarCamaras);
 </script>
 
 </body>
