@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Escáner Eventos</title>
 
-<script src="https://unpkg.com/html5-qrcode"></script>
+<script src="https://unpkg.com"></script>
 
 <style>
 body {
@@ -57,6 +57,7 @@ button {
   margin: 15px auto;
   max-width: 300px;
   font-size: 20px;
+  background: #222;
 }
 
 .ok { background: green; }
@@ -82,7 +83,7 @@ button {
 
 <body>
 
-<h2>📷 CONCIERTO DE ESPERANZA</h2>
+<h2>📷 REUNION DE ROCIO DEL ALBA</h2>
 
 <div id="controles">
   <select id="selectCamara">
@@ -98,11 +99,12 @@ button {
 <div id="pantalla"></div>
 
 <script>
-const URL = "https://script.google.com/macros/s/AKfycbyJhmygIXcda8NNG_Z_mRsK0BT-UGdmdgKp4_A0ho2uhY2tF3m8Fs9Hkh3h-0znLoq0XA/exec"; 
+const URL = "https://google.com"; 
 
 let qr = new Html5Qrcode("reader");
 let camaraActualId = null;
 let ultimoCodigo = "";
+let procesando = false;
 
 function vibrar(tipo = "ok") {
   if (!navigator.vibrate) return;
@@ -162,8 +164,11 @@ function iniciarEscaneo(cameraId) {
     { fps: 10, qrbox: 250 },
     onScanSuccess
   ).then(() => {
-    document.getElementById("resultado").innerText = "Esperando escaneo...";
-    document.getElementById("resultado").className = "card";
+    // Solo muestra "Esperando escaneo..." si aún no hay un resultado previo en pantalla
+    if (!ultimoCodigo) {
+      document.getElementById("resultado").innerText = "Esperando escaneo...";
+      document.getElementById("resultado").className = "card";
+    }
   }).catch(err => {
     document.getElementById("resultado").innerText = "❌ Error al abrir cámara: " + err;
     document.getElementById("resultado").className = "card error";
@@ -171,25 +176,37 @@ function iniciarEscaneo(cameraId) {
 }
 
 function onScanSuccess(code) {
-  if (code === ultimoCodigo) return;
-  ultimoCodigo = code;
+  // 🔒 Si es el mismo código que el último o ya está enviando datos, lo ignora por completo
+  if (code === ultimoCodigo || procesando) return;
 
-  qr.stop().then(() => {
-    fetch(URL, {
-      method: "POST",
-      body: JSON.stringify({ codigo: code })
-    })
-    .then(r => r.json())
-    .then(d => mostrar(d))
-    .catch(() => {
-      document.getElementById("resultado").innerHTML = "❌ Error de conexión";
-    })
-    .finally(() => {
-      setTimeout(() => {
-        ultimoCodigo = ""; // Permite volver a escanear si es necesario después de la pausa
-        iniciarEscaneo(camaraActualId);
-      }, 2000);
-    });
+  ultimoCodigo = code;
+  procesando = true;
+
+  // Pausa brevemente el video sin apagar la cámara
+  if (qr.getState() === Html5QrcodeScannerState.SCANNING) {
+    qr.pause(true);
+  }
+
+  fetch(URL, {
+    method: "POST",
+    body: JSON.stringify({ codigo: code })
+  })
+  .then(r => r.json())
+  .then(d => mostrar(d))
+  .catch(() => {
+    const div = document.getElementById("resultado");
+    div.className = "card error";
+    div.innerHTML = "❌ Error de conexión";
+    ultimoCodigo = ""; // Permite reintentar este mismo código si falló el internet
+  })
+  .finally(() => {
+    setTimeout(() => {
+      procesando = false;
+      // Reanuda la lectura manteniendo el último resultado visible en pantalla
+      if (qr.getState() === Html5QrcodeScannerState.PAUSED) {
+        qr.resume();
+      }
+    }, 1500);
   });
 }
 
@@ -200,7 +217,6 @@ async function cambiarCamara() {
 
   camaraActualId = nuevoId;
 
-  // Si ya estaba escaneando, la detenemos antes de iniciar la nueva
   if (qr.isScanning) {
     await qr.stop();
   }
@@ -220,7 +236,6 @@ Html5Qrcode.getCameras().then(devices => {
       select.appendChild(option);
     });
 
-    // Seleccionar por defecto la cámara trasera si el nombre lo indica
     const trasera = devices.find(d => 
       d.label.toLowerCase().includes("back") || 
       d.label.toLowerCase().includes("trasera") ||
@@ -230,12 +245,11 @@ Html5Qrcode.getCameras().then(devices => {
     camaraActualId = trasera ? trasera.id : devices[devices.length - 1].id;
     select.value = camaraActualId;
     
-    // Iniciar automáticamente con la cámara elegida
     iniciarEscaneo(camaraActualId);
   } else {
     select.innerHTML = '<option value="">No se encontraron cámaras</option>';
   }
-}).catch(err => {
+}).catch(() => {
   document.getElementById("selectCamara").innerHTML = '<option value="">Permiso denegado</option>';
   document.getElementById("resultado").innerText = "❌ Da permiso a la cámara en tu navegador";
 });
@@ -243,3 +257,4 @@ Html5Qrcode.getCameras().then(devices => {
 
 </body>
 </html>
+
