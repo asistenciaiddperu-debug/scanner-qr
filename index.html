@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Escáner Eventos</title>
 
-<script src="https://unpkg.com"></script>
+<script src="https://unpkg.com/html5-qrcode"></script>
 
 <style>
 body {
@@ -57,7 +57,6 @@ button {
   margin: 15px auto;
   max-width: 300px;
   font-size: 20px;
-  background: #222;
 }
 
 .ok { background: green; }
@@ -83,7 +82,7 @@ button {
 
 <body>
 
-<h2>📷 CONCIERTO DE ESPERANZA :D</h2>
+<h2>📷 REUNION DE ROCIO DEL ALBA</h2>
 
 <div id="controles">
   <select id="selectCamara">
@@ -99,12 +98,11 @@ button {
 <div id="pantalla"></div>
 
 <script>
-const URL = "https://google.com"; 
+const URL = "https://script.google.com/macros/s/AKfycbyJhmygIXcda8NNG_Z_mRsK0BT-UGdmdgKp4_A0ho2uhY2tF3m8Fs9Hkh3h-0znLoq0XA/exec"; 
 
 let qr = new Html5Qrcode("reader");
 let camaraActualId = null;
 let ultimoCodigo = "";
-let procesando = false;
 
 function vibrar(tipo = "ok") {
   if (!navigator.vibrate) return;
@@ -149,7 +147,7 @@ function mostrar(data) {
       <b>${data.nombre}</b>
     `;
   } else {
-    div.className = "card error";
+    div.classList.add("error");
     flash("rojo");
     vibrar("error");
     hablar("Error");
@@ -164,10 +162,8 @@ function iniciarEscaneo(cameraId) {
     { fps: 10, qrbox: 250 },
     onScanSuccess
   ).then(() => {
-    if (!ultimoCodigo) {
-      document.getElementById("resultado").innerText = "Esperando escaneo...";
-      document.getElementById("resultado").className = "card";
-    }
+    document.getElementById("resultado").innerText = "Esperando escaneo...";
+    document.getElementById("resultado").className = "card";
   }).catch(err => {
     document.getElementById("resultado").innerText = "❌ Error al abrir cámara: " + err;
     document.getElementById("resultado").className = "card error";
@@ -175,11 +171,8 @@ function iniciarEscaneo(cameraId) {
 }
 
 function onScanSuccess(code) {
-  // 🔒 Si es el mismo código que el último o está procesando, lo ignora
-  if (code === ultimoCodigo || procesando) return;
-
+  if (code === ultimoCodigo) return;
   ultimoCodigo = code;
-  procesando = true;
 
   qr.stop().then(() => {
     fetch(URL, {
@@ -189,14 +182,11 @@ function onScanSuccess(code) {
     .then(r => r.json())
     .then(d => mostrar(d))
     .catch(() => {
-      const div = document.getElementById("resultado");
-      div.className = "card error";
-      div.innerHTML = "❌ Error de conexión";
-      ultimoCodigo = ""; // Permite reintentar si falló la red
+      document.getElementById("resultado").innerHTML = "❌ Error de conexión";
     })
     .finally(() => {
       setTimeout(() => {
-        procesando = false;
+        ultimoCodigo = ""; // Permite volver a escanear si es necesario después de la pausa
         iniciarEscaneo(camaraActualId);
       }, 2000);
     });
@@ -210,6 +200,7 @@ async function cambiarCamara() {
 
   camaraActualId = nuevoId;
 
+  // Si ya estaba escaneando, la detenemos antes de iniciar la nueva
   if (qr.isScanning) {
     await qr.stop();
   }
@@ -229,6 +220,7 @@ Html5Qrcode.getCameras().then(devices => {
       select.appendChild(option);
     });
 
+    // Seleccionar por defecto la cámara trasera si el nombre lo indica
     const trasera = devices.find(d => 
       d.label.toLowerCase().includes("back") || 
       d.label.toLowerCase().includes("trasera") ||
@@ -238,6 +230,7 @@ Html5Qrcode.getCameras().then(devices => {
     camaraActualId = trasera ? trasera.id : devices[devices.length - 1].id;
     select.value = camaraActualId;
     
+    // Iniciar automáticamente con la cámara elegida
     iniciarEscaneo(camaraActualId);
   } else {
     select.innerHTML = '<option value="">No se encontraron cámaras</option>';
